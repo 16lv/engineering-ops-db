@@ -407,6 +407,40 @@ class CompanyDatabaseManager:
             for row in rows
         ]
 
+    def get_open_incidents(
+        self, department_code: str | None = None
+    ) -> list[dict[str, Any]]:
+        clauses = ["i.resolved = 0"]
+        params: list[Any] = []
+        if department_code:
+            clauses.append("d.code = ?")
+            params.append(self._require_non_blank(department_code, "Department code").upper())
+        where_sql = f"WHERE {' AND '.join(clauses)}"
+        query = f"""
+            SELECT
+                i.id,
+                i.severity,
+                i.summary,
+                i.logged_at,
+                cs.service_code,
+                d.code AS department_code,
+                rep.full_name AS reported_by
+            FROM incidents i
+            JOIN cloud_services cs ON cs.id = i.service_id
+            JOIN departments d ON d.id = cs.department_id
+            JOIN employees rep ON rep.id = i.reported_by_id
+            {where_sql}
+            ORDER BY
+                CASE i.severity
+                    WHEN 'SEV-1' THEN 1
+                    WHEN 'SEV-2' THEN 2
+                    WHEN 'SEV-3' THEN 3
+                    ELSE 4
+                END,
+                i.id ASC;
+        """
+        return [dict(row) for row in self.conn.execute(query, params).fetchall()]
+
     def search_employees(
         self,
         department_code: str | None = None,

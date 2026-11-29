@@ -75,6 +75,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help="Optional role keyword to filter active employees",
     )
+    parser.add_argument(
+        "--open-incidents",
+        action="store_true",
+        help="Include unresolved incidents ordered by severity",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -92,6 +97,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 if args.role
                 else None
             )
+            open_incidents = (
+                db.get_open_incidents(department_code=dept_filter)
+                if args.open_incidents
+                else None
+            )
             if args.json:
                 snapshot = db.export_snapshot()
                 if dept_filter:
@@ -103,6 +113,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     ]
                 if employees is not None:
                     snapshot["matching_employees"] = employees
+                if open_incidents is not None:
+                    snapshot["open_incidents"] = open_incidents
                 if args.audit_limit > 0:
                     snapshot["recent_audit_logs"] = db.get_recent_audit_logs(limit=args.audit_limit)
                 print(json.dumps(snapshot, indent=2))
@@ -112,6 +124,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                     print("\n=== MATCHING ACTIVE EMPLOYEES ===")
                     for emp in employees:
                         print(f"  {emp['emp_code']} | {emp['full_name']} | {emp['role_title']} ({emp['department_code']})")
+                if open_incidents is not None:
+                    print("\n=== OPEN INCIDENTS ===")
+                    for inc in open_incidents:
+                        print(f"  [{inc['severity']}] {inc['service_code']} ({inc['department_code']}): {inc['summary']}")
                 if args.audit_limit > 0:
                     print("\n=== RECENT AUDIT LOG ===")
                     for entry in db.get_recent_audit_logs(limit=args.audit_limit):

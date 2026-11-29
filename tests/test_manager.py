@@ -193,3 +193,22 @@ def test_cli_role_filter_and_negative_audit_limit_exit_code(
 
     assert main(["--audit-limit", "-1"]) == 2
     assert "error:" in capsys.readouterr().err
+
+
+def test_open_incidents_sorted_by_severity_and_cli_flag(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with CompanyDatabaseManager(":memory:") as db:
+        seed_sample_company(db)
+        svc_id = int(db.conn.execute("SELECT id FROM cloud_services WHERE service_code = 'auth-gateway'").fetchone()["id"])
+        emp_id = int(db.conn.execute("SELECT id FROM employees WHERE emp_code = 'EMP-104'").fetchone()["id"])
+        db.log_incident(svc_id, emp_id, "SEV-1", "Token signing outage", resolved=False)
+
+        triage = db.get_open_incidents()
+        assert [inc["severity"] for inc in triage] == ["SEV-1", "SEV-3"]
+        assert db.get_open_incidents(department_code="SEC")[0]["service_code"] == "auth-gateway"
+
+    assert main(["--json", "--open-incidents", "--dept", "PLAT"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert len(payload["open_incidents"]) == 1
+    assert payload["open_incidents"][0]["severity"] == "SEV-3"
