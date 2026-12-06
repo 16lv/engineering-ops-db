@@ -217,6 +217,14 @@ class CompanyDatabaseManager:
     ) -> int:
         clean_code = self._require_non_blank(service_code, "Service code").lower()
         clean_name = self._require_non_blank(service_name, "Service name")
+        clean_env = self._require_non_blank(environment, "Environment").lower()
+        clean_status = self._require_non_blank(status, "Status").lower()
+        if clean_env not in ("production", "staging", "internal"):
+            raise ValueError(f"Unsupported environment '{environment}'.")
+        if clean_status not in ("operational", "degraded", "maintenance"):
+            raise ValueError(f"Unsupported service status '{status}'.")
+        if monthly_cost_gbp < 0:
+            raise ValueError("monthly_cost_gbp cannot be negative.")
         with self.conn:
             cursor = self.conn.execute(
                 """
@@ -231,18 +239,41 @@ class CompanyDatabaseManager:
                     clean_name,
                     department_id,
                     owner_employee_id,
-                    environment,
+                    clean_env,
                     monthly_cost_gbp,
-                    status,
+                    clean_status,
                 ),
             )
             self._record_audit(
                 "REGISTER_SERVICE",
                 "cloud_service",
                 clean_code,
-                f"Registered {clean_name} ({environment}) at GBP {monthly_cost_gbp:.2f}/mo",
+                f"Registered {clean_name} ({clean_env}) at GBP {monthly_cost_gbp:.2f}/mo",
             )
             return int(cursor.lastrowid or 0)
+
+    def update_service_status(self, service_code: str, new_status: str) -> None:
+        clean_code = self._require_non_blank(service_code, "Service code").lower()
+        clean_status = self._require_non_blank(new_status, "Status").lower()
+        if clean_status not in ("operational", "degraded", "maintenance"):
+            raise ValueError(f"Unsupported service status '{new_status}'.")
+        with self.conn:
+            row = self.conn.execute(
+                "SELECT status FROM cloud_services WHERE service_code = ?",
+                (clean_code,),
+            ).fetchone()
+            if row is None:
+                raise ValueError(f"Service '{clean_code}' not found.")
+            self.conn.execute(
+                "UPDATE cloud_services SET status = ? WHERE service_code = ?",
+                (clean_status, clean_code),
+            )
+            self._record_audit(
+                "UPDATE_SERVICE_STATUS",
+                "cloud_service",
+                clean_code,
+                f"Transitioned status {row['status']} -> {clean_status}",
+            )
 
     def log_incident(
         self,
@@ -254,6 +285,9 @@ class CompanyDatabaseManager:
         duration_minutes: int = 0,
         logged_at: str = "2026-10-12T14:20:00Z",
     ) -> int:
+        clean_severity = self._require_non_blank(severity, "Severity").upper()
+        if clean_severity not in ("SEV-1", "SEV-2", "SEV-3"):
+            raise ValueError(f"Unsupported severity '{severity}'.")
         clean_summary = self._require_non_blank(summary, "Incident summary")
         clean_logged_at = self._require_non_blank(logged_at, "Timestamp")
         if duration_minutes < 0:
@@ -272,7 +306,7 @@ class CompanyDatabaseManager:
                 (
                     service_id,
                     reported_by_id,
-                    severity,
+                    clean_severity,
                     clean_summary,
                     1 if resolved else 0,
                     duration_minutes,
@@ -284,7 +318,7 @@ class CompanyDatabaseManager:
                 "LOG_INCIDENT",
                 "incident",
                 f"INC-{incident_id:04d}",
-                f"{severity} on service_id={service_id}: {clean_summary}",
+                f"{clean_severity} on service_id={service_id}: {clean_summary}",
             )
             return incident_id
 

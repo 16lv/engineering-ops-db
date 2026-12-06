@@ -212,3 +212,24 @@ def test_open_incidents_sorted_by_severity_and_cli_flag(
     payload = json.loads(capsys.readouterr().out)
     assert len(payload["open_incidents"]) == 1
     assert payload["open_incidents"][0]["severity"] == "SEV-3"
+
+
+def test_update_service_status_and_domain_validation_guards() -> None:
+    with CompanyDatabaseManager(":memory:") as db:
+        seed_sample_company(db)
+        plat_id = int(db.conn.execute("SELECT id FROM departments WHERE code = 'PLAT'").fetchone()["id"])
+        emp_id = int(db.conn.execute("SELECT id FROM employees WHERE emp_code = 'EMP-101'").fetchone()["id"])
+        svc_id = int(db.conn.execute("SELECT id FROM cloud_services WHERE service_code = 'auth-gateway'").fetchone()["id"])
+
+        db.update_service_status("AUTH-GATEWAY", "maintenance")
+        status_row = db.conn.execute(
+            "SELECT status FROM cloud_services WHERE service_code = 'auth-gateway'"
+        ).fetchone()
+        assert status_row["status"] == "maintenance"
+
+        with pytest.raises(ValueError, match="Unsupported service status"):
+            db.update_service_status("auth-gateway", "offline")
+        with pytest.raises(ValueError, match="monthly_cost_gbp cannot be negative"):
+            db.register_service("bad-cost", "Bad Cost", plat_id, emp_id, "production", -5.0)
+        with pytest.raises(ValueError, match="Unsupported severity"):
+            db.log_incident(svc_id, emp_id, "SEV-9", "Invalid severity label")
