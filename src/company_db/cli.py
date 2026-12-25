@@ -1,5 +1,3 @@
-"""CLI entry point for inspecting tech company database reports."""
-
 from __future__ import annotations
 
 import argparse
@@ -12,7 +10,6 @@ from company_db.manager import CompanyDatabaseManager, seed_sample_company
 
 
 def format_report_text(db: CompanyDatabaseManager) -> str:
-    """Format department financial and service reliability reports for terminal output."""
     lines: list[str] = []
     lines.append("=== DEPARTMENT HEADCOUNT, PAYROLL & CLOUD BUDGET SUMMARY ===")
     lines.append(

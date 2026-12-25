@@ -1,5 +1,3 @@
-"""Automated test suite for CompanyDatabaseManager."""
-
 from __future__ import annotations
 
 import json

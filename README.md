@@ -1,72 +1,44 @@
 # engineering-ops-db
 
-Relational database toolkit built with **Python 3.12** and **SQLite** for tracking engineering departments, employees, cloud services, operational incidents, and an append-only audit trail.
+Python 3.12 and SQLite toolkit for tracking departments, employees, cloud services, incidents, and an audit log.
 
-## Overview
-
-`engineering-ops-db` models typical operations data in a normalised SQLite schema (`departments`, `employees`, `cloud_services`, `incidents`, `audit_log`) with strict `CHECK` and `FOREIGN KEY` constraints enforced at connection time.
-
-## Features
-
-- **Fan-out-safe financial rollups**: `get_department_budget_summary()` aggregates employee salaries and annualised cloud service costs inside separate CTEs before joining, preventing row-multiplication double counting.
-- **Honest reliability averages**: `get_service_reliability_summary()` computes mean time to resolution only across resolved incidents (`resolved = 1`).
-- **Validated writes & lifecycle controls**: Includes `transfer_employee()`, `deactivate_employee()`, `update_service_status()`, `resolve_incident()`, upfront `severity`/`environment`/`status` checks, ISO date checks (`YYYY-MM-DD`), and audit logging on every state transition.
-- **CLI & JSON export**: Run terminal tables or JSON snapshots via `engineering-ops-db`, with `--dept` filtering and configurable `--audit-limit` history output.
-
-## Technology Stack
-
-- Python 3.11+ (tested on Python 3.12)
-- SQLite3 (`sqlite3` standard library)
-- pytest, Ruff
-
-## Installation
+## Setup
 
 ```bash
 pip install -e ".[dev]"
 ```
 
-## Usage Examples
+## CLI usage
 
-Print formatted budget and reliability tables:
+Print budget and reliability tables against a temporary seeded database:
 
 ```bash
 engineering-ops-db
 ```
 
-Write to a persistent database file and inspect filtered JSON output:
+Persist to a file and filter output as JSON:
 
 ```bash
 engineering-ops-db --db company_ops.db --dept ENG --role Platform --open-incidents --audit-limit 10 --json
 ```
 
-## Technical Implementation Details
+Seeding checks for existing department codes, so running the CLI repeatedly against the same `.db` file will not duplicate sample rows.
 
-- SQLite disables foreign-key verification per connection by default; `CompanyDatabaseManager.__init__()` enables `PRAGMA foreign_keys = ON` on creation and again after schema setup.
-- All multi-table writes (`hire_employee`, `transfer_employee`, `deactivate_employee`, `log_incident`, `resolve_incident`) wrap both the record update and its audit entry inside a single transaction.
+## Design choices
 
-## Project Structure
+- SQLite leaves foreign keys off by default per connection, so `CompanyDatabaseManager` enables `PRAGMA foreign_keys = ON` on connect and after schema init.
+- `get_department_budget_summary()` sums employee payroll and annualised cloud costs in separate CTEs before joining onto `departments`. Joining both tables directly in one `SELECT` would multiply salary rows when a department owns more than one service.
+- `get_service_reliability_summary()` averages `duration_minutes` only across rows with `resolved = 1`, so open incidents do not pull down the average recovery time.
+- Writes (`hire_employee`, `transfer_employee`, `deactivate_employee`, `update_service_status`, `log_incident`, `resolve_incident`) write their matching `audit_log` row in the same transaction.
 
-```text
-engineering-ops-db/
-├── src/company_db/
-│   ├── __init__.py
-│   ├── cli.py
-│   ├── manager.py
-│   └── schema.sql
-├── tests/
-│   └── test_manager.py
-├── pyproject.toml
-└── requirements.txt
-```
-
-## Testing
+## Tests
 
 ```bash
 ruff check .
 pytest -v
 ```
 
-## Known Limitations & Future Improvements
+## Limitations
 
-- Built as a synchronous single-writer SQLite library with no migration engine; moving past schema v1 cleanly would benefit from versioned SQL migrations.
-- Employee transfers and service costs operate in GBP only without multi-currency conversion.
+- Single-writer SQLite library with no migration system beyond the initial `schema.sql`.
+- Salaries are stored as integer GBP while cloud costs use `NUMERIC`; switching both to integer pence would make precision consistent.
